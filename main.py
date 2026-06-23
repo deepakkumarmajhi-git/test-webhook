@@ -23,61 +23,73 @@ async def verify_webhook(
 
 @app.post("/webhook", status_code=status.HTTP_200_OK)
 async def receive_whatsapp_message(payload: WhatsAppWebhookPayload):
-    """
-    Receives real-time messages and group events from WhatsApp webhook.
-    """
     try:
         for entry in payload.entry:
             for change in entry.changes:
                 
-                # 1. Handle Group Metadata Changes (e.g. new group created, participant added)
-                if change.field in ["group_lifecycle_update", "group_participants_update", "group_settings_update"]:
+                # =======================================================================
+                # PATH 1: Handle ALL Group Metadata Actions (Lifecycle, Members, Settings)
+                # =======================================================================
+                if change.field in [
+                    "group_lifecycle_update", 
+                    "group_participants_update", 
+                    "group_settings_update", 
+                    "group_status_update"
+                ]:
                     if change.value.groups:
                         for group_event in change.value.groups:
-                            print(f"👥 METADATA ALERT: Group ID: {group_event.group_id} | Action: {group_event.type}")
+                            print(f"\n [GROUP EVENT DETECTED]")
+                            print(f"   • Field Event Category: {change.field}")
+                            print(f"   • Target Group ID: {group_event.group_id}")
+                            print(f"   • Action Type: {group_event.type}")
+                            
+                            # Log Contextual Details depending on exact Meta event variant
                             if group_event.subject:
-                                print(f"📝 Title: {group_event.subject}")
+                                print(f"   • New Title/Subject Created: {group_event.subject}")
+                            if group_event.invite_link:
+                                print(f"   • Generated Invite URL: {group_event.invite_link}")
+                            if group_event.added_participants:
+                                p_ids = [p.wa_id or p.input for p in group_event.added_participants]
+                                print(f"   • Added Participants: {p_ids}")
+                            if group_event.removed_participants:
+                                p_ids = [p.wa_id or p.input for p in group_event.removed_participants]
+                                print(f"   • Removed Participants / Left: {p_ids}")
+                            if group_event.group_subject and group_event.group_subject.update_successful:
+                                print(f"   • Updated Subject Title Text: {group_event.group_subject.text}")
                                 
-                            # --- Next.js Dashboard Sync Placeholder ---
-                            # Send via WebSocket to Next.js so the Manager sees the new group pop up!
+                            # --- Next.js Real-time Dashboard Sync Point ---
+                            # Broadcast this parsed group_event dictionary out over WebSockets here!
 
-                # 2. Handle Incoming Messages (Standard and Group status updates)
+                # =======================================================================
+                # PATH 2: Handle Messaging Core Elements (Private Threads & Inbound Texts)
+                # =======================================================================
                 elif change.field == "messages":
                     
-                    # 1. Check if it's a message status update inside a group chat
+                    # Log internal group read/delivery receipts
                     if change.value.statuses:
                         for status_item in change.value.statuses:
                             if status_item.recipient_type == "group":
                                 group_id = status_item.recipient_id
-                                # Grab whichever participant key Meta populates for this event
-                                participant = status_item.recipient_participant_id or status_item.participant_recipient_id
-                                msg_status = status_item.status
-                                
-                                print(f"💬 GROUP ACTIVITY: Group {group_id} | Member {participant} marked message as '{msg_status}'")
-                                
-                                # --- Next.js Dashboard Loop ---
-                                # If worker texts a specific confirmation and it hits 'read' or 'delivered' 
-                                # you can capture progress tracking updates here!
+                                actor = status_item.recipient_participant_id or status_item.participant_recipient_id
+                                print(f"[GROUP LOGS]: Chat Channel {group_id} | Account {actor} marked message as '{status_item.status}'")
 
-                    # 2. Check for standard incoming private text payloads
+                    # Log standard inbound message content
                     if change.value.messages:
                         for msg in change.value.messages:
                             sender_phone = msg.from_
-                            message_body = msg.text.body if msg.text else "[Non-text message]"
+                            message_body = msg.text.body if msg.text else "[Non-text payload]"
                             timestamp = msg.timestamp
                             
-                            print(f"📥 New Message from {sender_phone}: {message_body} at {timestamp}")
+                            # Look inside the metadata block to verify if this string text was typed within a group thread
+                            if msg.context and msg.context.from_:
+                                print(f"[GROUP CHAT TEXT] Channel context ID: {msg.from_} | Sender: {msg.context.from_} | Message: {message_body}")
+                            else:
+                                print(f"[PRIVATE CHAT TEXT] Direct Account: {sender_phone} | Message: {message_body} at {timestamp}")
                             
-                            # NOTE: If your business number is in a group, group messages 
-                            # come through here. You can look at the payload's recipient fields
-                            # to see if it belongs to a group id!
-                            
-                            # --- PHASE 1 ROUTING LOGIC PLACEHOLDER ---
-                            # 1. Query DB: Is this sender_phone a known Worker or a Customer?
-                            # 2. If Customer -> Save as new task, trigger WebSocket to Next.js
-                            # 3. If Worker & text contains "Done" -> Mark task completed, trigger WebSocket to Next.js
+                            # --- Task Dashboard Assignment Engine ---
+                            # Match sender phone numbers with team status flags here!
                             
     except Exception as e:
-        print(f"Error parsing group webhook payload: {e}")
+        print(f"Error compiling webhook group schemas: {e}")
         
     return {"status": "success"}
