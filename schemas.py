@@ -1,20 +1,19 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Optional, Any
 
 # ==========================================
-# 1. Private & Group Chat Message Schemas
+# 1. Direct & Group Chat Message Content
 # ==========================================
 class Profile(BaseModel):
-    name: str
+    name: Optional[str] = None
 
 class Contact(BaseModel):
-    profile: Profile
-    wa_id: str
+    profile: Optional[Profile] = None
+    wa_id: Optional[str] = None
 
 class TextMessage(BaseModel):
-    body: str
+    body: Optional[str] = None
 
-# Context layer to extract Group ID when a message arrives INSIDE a group chat
 class MessageContext(BaseModel):
     from_: Optional[str] = Field(None, alias="from")
     id: Optional[str] = None
@@ -25,10 +24,54 @@ class Message(BaseModel):
     timestamp: str
     type: str
     text: Optional[TextMessage] = None
-    context: Optional[MessageContext] = None  # Populated when a message is sent in a group context
+    context: Optional[MessageContext] = None
 
 # ==========================================
-# 2. Group Message Status Schemas
+# 2. Resilient Group Event & Lifecycle Fields
+# ==========================================
+class ParticipantItem(BaseModel):
+    wa_id: Optional[str] = None
+    input: Optional[str] = None
+
+class TextUpdate(BaseModel):
+    text: Optional[str] = None
+    update_successful: Optional[bool] = None
+
+class ProfilePictureUpdate(BaseModel):
+    mime_type: Optional[str] = None
+    sha256: Optional[str] = None
+    update_successful: Optional[bool] = None
+
+class GroupEventError(BaseModel):
+    code: Optional[Any] = None
+    message: Optional[str] = None
+    title: Optional[str] = None
+    error_data: Optional[dict] = None
+
+class GroupEvent(BaseModel):
+    timestamp: str
+    group_id: str
+    type: str  # group_create, group_delete, group_participants_add, group_participants_remove, group_settings_update, group_suspend, etc.
+    subject: Optional[str] = None
+    invite_link: Optional[str] = None
+    reason: Optional[str] = None
+    initiated_by: Optional[str] = None
+    request_id: Optional[str] = None
+    join_approval_mode: Optional[str] = None
+    join_request_id: Optional[str] = None
+    wa_id: Optional[str] = None 
+    
+    # Nested arrays and objects from the Meta Group documentation schema
+    added_participants: Optional[List[ParticipantItem]] = None
+    removed_participants: Optional[List[ParticipantItem]] = None
+    failed_participants: Optional[List[ParticipantItem]] = None
+    group_subject: Optional[TextUpdate] = None
+    group_description: Optional[TextUpdate] = None
+    profile_picture: Optional[ProfilePictureUpdate] = None
+    errors: Optional[List[GroupEventError]] = None
+
+# ==========================================
+# 3. Group Message Status Tracking
 # ==========================================
 class GroupStatusItem(BaseModel):
     id: str
@@ -38,47 +81,22 @@ class GroupStatusItem(BaseModel):
     recipient_type: str  
     recipient_participant_id: Optional[str] = None  
     participant_recipient_id: Optional[str] = None  
+    conversation: Optional[dict] = None
+    pricing: Optional[dict] = None
 
 # ==========================================
-# 3. New: Detailed Group Event & Lifecycle Schemas
-# ==========================================
-class ParticipantItem(BaseModel):
-    wa_id: Optional[str] = None
-    input: Optional[str] = None
-
-class TextUpdate(BaseModel):
-    text: str
-    update_successful: bool
-
-class GroupEvent(BaseModel):
-    timestamp: str
-    group_id: str
-    type: str  # group_create, group_participants_add, group_participants_remove, group_settings_update, group_suspend
-    subject: Optional[str] = None
-    invite_link: Optional[str] = None
-    reason: Optional[str] = None
-    initiated_by: Optional[str] = None
-    
-    # Participant lists mapping to documentation fields
-    added_participants: Optional[List[ParticipantItem]] = None
-    removed_participants: Optional[List[ParticipantItem]] = None
-    
-    # Setting changes mapping to documentation fields
-    group_subject: Optional[TextUpdate] = None
-    group_description: Optional[TextUpdate] = None
-
-# ==========================================
-# 4. Top-Level Core Structural Components
+# 4. Top-Level Core Wrappers
 # ==========================================
 class Value(BaseModel):
     messaging_product: str
+    metadata: Optional[dict] = None
     contacts: Optional[List[Contact]] = None
     messages: Optional[List[Message]] = None
     statuses: Optional[List[GroupStatusItem]] = None  
     groups: Optional[List[GroupEvent]] = None  
 
 class Change(BaseModel):
-    field: str  # messages, group_lifecycle_update, group_participants_update, group_settings_update, group_status_update
+    field: str  
     value: Value
 
 class Entry(BaseModel):
