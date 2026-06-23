@@ -30,19 +30,36 @@ async def receive_whatsapp_message(payload: WhatsAppWebhookPayload):
         for entry in payload.entry:
             for change in entry.changes:
                 
-                # 1. Handle Group Lifecycle & Participant updates
-                if change.field in ["group_lifecycle_update", "group_participants_update"]:
+                # 1. Handle Group Metadata Changes (e.g. new group created, participant added)
+                if change.field in ["group_lifecycle_update", "group_participants_update", "group_settings_update"]:
                     if change.value.groups:
                         for group_event in change.value.groups:
-                            print(f"👥 Group Event Triggered! Group ID: {group_event.group_id} | Type: {group_event.type}")
+                            print(f"👥 METADATA ALERT: Group ID: {group_event.group_id} | Action: {group_event.type}")
                             if group_event.subject:
-                                print(f"📝 Group Name/Subject: {group_event.subject}")
+                                print(f"📝 Title: {group_event.subject}")
                                 
                             # --- Next.js Dashboard Sync Placeholder ---
                             # Send via WebSocket to Next.js so the Manager sees the new group pop up!
 
                 # 2. Handle Incoming Messages (Standard and Group status updates)
                 elif change.field == "messages":
+                    
+                    # 1. Check if it's a message status update inside a group chat
+                    if change.value.statuses:
+                        for status_item in change.value.statuses:
+                            if status_item.recipient_type == "group":
+                                group_id = status_item.recipient_id
+                                # Grab whichever participant key Meta populates for this event
+                                participant = status_item.recipient_participant_id or status_item.participant_recipient_id
+                                msg_status = status_item.status
+                                
+                                print(f"💬 GROUP ACTIVITY: Group {group_id} | Member {participant} marked message as '{msg_status}'")
+                                
+                                # --- Next.js Dashboard Loop ---
+                                # If worker texts a specific confirmation and it hits 'read' or 'delivered' 
+                                # you can capture progress tracking updates here!
+
+                    # 2. Check for standard incoming private text payloads
                     if change.value.messages:
                         for msg in change.value.messages:
                             sender_phone = msg.from_
